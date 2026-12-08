@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ESP32-C3 USB nativo: VID 0x303a (12346), PID 0x1001 (4097) e 0x1000 (4096). -->
+    <usb-device vendor-id="12346" product-id="4097" />
+    <usb-device vendor-id="12346" product-id="4096" />
+</resources>
