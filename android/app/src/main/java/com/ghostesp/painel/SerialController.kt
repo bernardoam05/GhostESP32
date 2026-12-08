@@ -141,7 +141,13 @@ class SerialController(
         runCatching { port?.close() }
         port = null
         setStatus(ConnectionStatus.DISCONNECTED)
-        post { state.deviceName = null }
+        post {
+            state.deviceName = null
+            state.boardConfirmed = false
+            state.boardModel = null
+            state.scanning = false
+            state.clearAps()
+        }
     }
 
     private fun findDriver(): UsbSerialDriver? {
@@ -202,8 +208,44 @@ class SerialController(
             state.addSystem("Ligado a ${state.deviceName} · $baudRate baud.")
         }
 
-        // Pede a ajuda automaticamente pouco depois de ligar.
-        main.postDelayed({ send("help") }, 700)
+        // Deteta a placa automaticamente pouco depois de ligar.
+        main.postDelayed({ send("identify") }, 700)
+        main.postDelayed({ send("chipinfo") }, 1400)
+    }
+
+    // ------------------------------------------------------------------ automação
+
+    /** Corre uma sequência de comandos com temporização (macros). */
+    fun runSequence(steps: List<MacroStep>) {
+        if (state.status != ConnectionStatus.CONNECTED) {
+            state.addSystem("Não ligado. Carrega em Ligar primeiro.")
+            return
+        }
+        var acc = 0L
+        for (step in steps) {
+            val cmd = step.command
+            main.postDelayed({ send(cmd) }, acc)
+            acc += step.delayMsAfter
+        }
+    }
+
+    /** Procura redes e preenche a lista tocável (scanap → stopscan → list -a). */
+    fun scanNetworks() {
+        if (state.status != ConnectionStatus.CONNECTED) {
+            state.addSystem("Não ligado. Carrega em Ligar primeiro.")
+            return
+        }
+        state.clearAps()
+        state.scanning = true
+        runSequence(GhostEspCommands.scanSteps)
+        // Termina o indicador de scan um pouco depois do list -a.
+        main.postDelayed({ state.scanning = false }, 7200)
+    }
+
+    /** Seleciona uma rede pelo índice do firmware (select -a N). */
+    fun selectAp(index: Int) {
+        send("select -a $index")
+        post { state.selectedAp = index }
     }
 
     // ------------------------------------------------------------------ escrita

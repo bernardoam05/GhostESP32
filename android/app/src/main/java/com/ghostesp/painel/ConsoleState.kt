@@ -1,6 +1,7 @@
 package com.ghostesp.painel
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
@@ -11,9 +12,18 @@ data class ConsoleLine(val text: String, val type: LineType)
 
 enum class ConnectionStatus { DISCONNECTED, CONNECTING, CONNECTED }
 
+/** Uma rede WiFi encontrada, extraída do output de `list -a` / `scanap`. */
+data class ApEntry(
+    val index: Int,
+    val ssid: String,
+    val bssid: String = "",
+    val rssi: Int? = null,
+    val channel: Int? = null,
+)
+
 /**
- * Estado observável da consola e da ligação, partilhado entre a UI e o
- * controlador série. Todas as alterações devem ser feitas na thread principal.
+ * Estado observável da consola, da ligação e dos dados extraídos do output
+ * (redes encontradas, placa detetada). Alterações sempre na thread principal.
  */
 class ConsoleState {
     val lines = mutableListOf<ConsoleLine>().toMutableStateList()
@@ -21,8 +31,19 @@ class ConsoleState {
     var status by mutableStateOf(ConnectionStatus.DISCONNECTED)
     var deviceName by mutableStateOf<String?>(null)
 
+    // Deteção da placa (via identify / chipinfo).
+    var boardConfirmed by mutableStateOf(false)
+    var boardModel by mutableStateOf<String?>(null)
+
+    // Redes encontradas e rede selecionada (índice do firmware).
+    val aps = mutableStateListOf<ApEntry>()
+    var selectedAp by mutableStateOf<Int?>(null)
+    var scanning by mutableStateOf(false)
+
     private val maxLines = 2000
     private var rxPending = StringBuilder()
+    private var inChipInfo = false
+    private var cursor = -1
 
     fun addSent(text: String) = add(ConsoleLine(text, LineType.SENT))
 
@@ -35,6 +56,7 @@ class ConsoleState {
         while (idx >= 0) {
             val line = rxPending.substring(0, idx)
             add(ConsoleLine(line, LineType.RECEIVED))
+            parse(line)
             rxPending.delete(0, idx + 1)
             idx = rxPending.indexOf("\n")
         }
@@ -43,7 +65,9 @@ class ConsoleState {
     /** Despeja qualquer linha recebida ainda sem fim de linha (ex.: um prompt). */
     fun flushReceived() {
         if (rxPending.isNotEmpty()) {
-            add(ConsoleLine(rxPending.toString(), LineType.RECEIVED))
+            val line = rxPending.toString()
+            add(ConsoleLine(line, LineType.RECEIVED))
+            parse(line)
             rxPending = StringBuilder()
         }
     }
@@ -53,10 +77,79 @@ class ConsoleState {
         rxPending = StringBuilder()
     }
 
+    fun clearAps() {
+        aps.clear()
+        selectedAp = null
+        cursor = -1
+    }
+
     private fun add(line: ConsoleLine) {
         lines.add(line)
         if (lines.size > maxLines) {
             lines.removeAll(lines.take(lines.size - maxLines))
+        }
+    }
+
+    // ------------------------------------------------------------- parsing
+
+    private val reHeader = Regex("""^\[(\d+)]\s+SSID:\s*(.*)$""")
+    private val reBssidIn = Regex("""BSSID:\s*([0-9A-Fa-f:]{17})""")
+    private val reBssid = Regex("""^BSSID:\s*([0-9A-Fa-f:]{17})""")
+    private val reRssi = Regex("""^RSSI:\s*(-?\d+)""")
+    private val reChannel = Regex("""^Channel:\s*(\d+)""")
+    private val reRow = Regex("""^(.+?):\s*(.+)$""")
+
+    /** Extrai redes e info da placa a partir de cada linha recebida. */
+    private fun parse(raw: String) {
+        val t = raw.trim()
+        if (t.isEmpty()) return
+
+        // Deteção da placa.
+        if (t == "GHOSTESP_OK") {
+            boardConfirmed = true
+            return
+        }
+        if (t == "[CHIPINFO_START]") {
+            inChipInfo = true
+            return
+        }
+        if (t == "[CHIPINFO_END]") {
+            inChipInfo = false
+            return
+        }
+        if (inChipInfo) {
+            reRow.find(t)?.let { m ->
+                val value = m.groupValues[2].trim()
+                if (value.contains("ESP32", ignoreCase = true)) boardModel = value
+            }
+            return
+        }
+
+        // Cabeçalho de rede: "[idx] SSID: nome," (list -a, multi-linha)
+        // ou "[idx] SSID: nome, BSSID: AA:.." (scanap, uma linha).
+        reHeader.find(t)?.let { m ->
+            val idx = m.groupValues[1].toIntOrNull() ?: return
+            val rest = m.groupValues[2]
+            if (idx == 0) clearAps()
+            var ssid: String
+            var bssid = ""
+            if (rest.contains(", BSSID:")) {
+                ssid = rest.substringBefore(", BSSID:")
+                bssid = reBssidIn.find(rest)?.groupValues?.get(1) ?: ""
+            } else {
+                ssid = rest.removeSuffix(",")
+            }
+            ssid = ssid.trim().ifEmpty { "(oculta)" }
+            aps.add(ApEntry(idx, ssid, bssid))
+            cursor = aps.lastIndex
+            return
+        }
+
+        // Campos indentados da rede atual (list -a).
+        if (cursor in aps.indices) {
+            reBssid.find(t)?.let { aps[cursor] = aps[cursor].copy(bssid = it.groupValues[1]); return }
+            reRssi.find(t)?.let { aps[cursor] = aps[cursor].copy(rssi = it.groupValues[1].toInt()); return }
+            reChannel.find(t)?.let { aps[cursor] = aps[cursor].copy(channel = it.groupValues[1].toInt()); return }
         }
     }
 }

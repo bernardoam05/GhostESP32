@@ -2,11 +2,14 @@ package com.ghostesp.painel.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,8 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,9 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -39,7 +43,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghostesp.painel.ApEntry
 import com.ghostesp.painel.CommandCategory
 import com.ghostesp.painel.CommandSpec
 import com.ghostesp.painel.ConnectionStatus
@@ -62,6 +66,8 @@ import com.ghostesp.painel.ConsoleLine
 import com.ghostesp.painel.ConsoleState
 import com.ghostesp.painel.GhostEspCommands
 import com.ghostesp.painel.LineType
+import com.ghostesp.painel.MacroSpec
+import com.ghostesp.painel.MacroStep
 
 @Composable
 fun ConsoleScreen(
@@ -71,7 +77,11 @@ fun ConsoleScreen(
     onConnectToggle: () -> Unit,
     onSend: (String) -> Unit,
     onClear: () -> Unit,
+    onScan: () -> Unit,
+    onSelectAp: (Int) -> Unit,
+    onRunMacro: (List<MacroStep>) -> Unit,
 ) {
+    val connected = state.status == ConnectionStatus.CONNECTED
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -81,7 +91,7 @@ fun ConsoleScreen(
             .verticalScroll(rememberScrollState())
             .padding(12.dp),
     ) {
-        TopBar(state.status, state.deviceName, baud, onBaudChange, onConnectToggle)
+        TopBar(state, baud, onBaudChange, onConnectToggle)
         Spacer(Modifier.height(8.dp))
         WarningBanner()
         Spacer(Modifier.height(8.dp))
@@ -94,25 +104,24 @@ fun ConsoleScreen(
         )
 
         Spacer(Modifier.height(8.dp))
-        CommandInput(enabled = state.status == ConnectionStatus.CONNECTED, onSend = onSend)
+        CommandInput(enabled = connected, onSend = onSend)
         Spacer(Modifier.height(8.dp))
-        QuickButtons(
-            connected = state.status == ConnectionStatus.CONNECTED,
-            onSend = onSend,
-            onClear = onClear,
-        )
+        QuickButtons(connected = connected, onSend = onSend, onClear = onClear)
+
         Spacer(Modifier.height(12.dp))
-        CommandCatalog(
-            connected = state.status == ConnectionStatus.CONNECTED,
-            onSend = onSend,
-        )
+        NetworksCard(state, connected, onScan, onSelectAp, onSend)
+
+        Spacer(Modifier.height(12.dp))
+        MacroBar(connected, state.selectedAp != null, onRunMacro)
+
+        Spacer(Modifier.height(12.dp))
+        CommandCatalog(connected = connected, onSend = onSend)
     }
 }
 
 @Composable
 private fun TopBar(
-    status: ConnectionStatus,
-    deviceName: String?,
+    state: ConsoleState,
     baud: Int,
     onBaudChange: (Int) -> Unit,
     onConnectToggle: () -> Unit,
@@ -124,21 +133,33 @@ private fun TopBar(
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
         )
+        if (state.status == ConnectionStatus.CONNECTED) {
+            val board = buildString {
+                if (state.boardConfirmed) append("Ghost ESP ✓")
+                state.boardModel?.let {
+                    if (isNotEmpty()) append(" · ")
+                    append(it)
+                }
+            }
+            if (board.isNotEmpty()) {
+                Text(board, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BaudSelector(baud, onBaudChange, enabled = status == ConnectionStatus.DISCONNECTED)
+            BaudSelector(baud, onBaudChange, enabled = state.status == ConnectionStatus.DISCONNECTED)
             Spacer(Modifier.width(8.dp))
-            val connected = status == ConnectionStatus.CONNECTED
+            val connected = state.status == ConnectionStatus.CONNECTED
             Button(
                 onClick = onConnectToggle,
-                enabled = status != ConnectionStatus.CONNECTING,
+                enabled = state.status != ConnectionStatus.CONNECTING,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (connected) Danger else Accent,
                     contentColor = if (connected) Color.White else Color(0xFF042016),
                 ),
             ) {
                 Text(
-                    when (status) {
+                    when (state.status) {
                         ConnectionStatus.CONNECTED -> "Desligar"
                         ConnectionStatus.CONNECTING -> "A ligar…"
                         ConnectionStatus.DISCONNECTED -> "Ligar"
@@ -147,7 +168,7 @@ private fun TopBar(
                 )
             }
             Spacer(Modifier.width(12.dp))
-            StatusIndicator(status, deviceName)
+            StatusIndicator(state.status, state.deviceName)
         }
     }
 }
@@ -304,11 +325,11 @@ private fun QuickButtons(connected: Boolean, onSend: (String) -> Unit, onClear: 
             shape = RoundedCornerShape(8.dp),
         ) { Text("help") }
         OutlinedButton(
-            onClick = { onSend("stopscan") },
+            onClick = { onSend("stop") },
             enabled = connected,
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(8.dp),
-        ) { Text("stopscan") }
+        ) { Text("stop") }
         OutlinedButton(
             onClick = onClear,
             modifier = Modifier.weight(1f),
@@ -317,15 +338,206 @@ private fun QuickButtons(connected: Boolean, onSend: (String) -> Unit, onClear: 
     }
 }
 
+// ---------------------------------------------------------------- lista de redes
+
+@Composable
+private fun NetworksCard(
+    state: ConsoleState,
+    connected: Boolean,
+    onScan: () -> Unit,
+    onSelectAp: (Int) -> Unit,
+    onSend: (String) -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Surface),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text("Redes encontradas", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (state.scanning) "A procurar… (6s)" else "Toca numa rede para a selecionar.",
+                        color = if (state.scanning) Warn else TextMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+                Button(
+                    onClick = onScan,
+                    enabled = connected && !state.scanning,
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF042016)),
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Procurar", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (state.aps.isEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Sem redes. Carrega em Procurar (faz scanap + list -a).",
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                )
+            } else {
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.aps.forEach { ap ->
+                        ApRow(
+                            ap = ap,
+                            selected = state.selectedAp == ap.index,
+                            connected = connected,
+                            onSelect = { onSelectAp(ap.index) },
+                            onSend = onSend,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun rssiColor(rssi: Int?): Color = when {
+    rssi == null -> TextMuted
+    rssi >= -60 -> Accent
+    rssi >= -75 -> Warn
+    else -> Danger
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ApRow(
+    ap: ApEntry,
+    selected: Boolean,
+    connected: Boolean,
+    onSelect: () -> Unit,
+    onSend: (String) -> Unit,
+) {
+    val border = if (selected) Accent else SurfaceAlt
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(SurfaceAlt.copy(alpha = if (selected) 0.9f else 0.5f), RoundedCornerShape(8.dp))
+            .border(1.dp, border, RoundedCornerShape(8.dp))
+            .clickable(enabled = connected) { onSelect() }
+            .padding(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "[${ap.index}] ${ap.ssid}",
+                color = if (selected) Accent else TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            ap.rssi?.let {
+                Text("$it dBm", color = rssiColor(it), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+            ap.channel?.let {
+                Spacer(Modifier.width(8.dp))
+                Text("ch $it", color = TextMuted, fontSize = 12.sp)
+            }
+        }
+        if (ap.bssid.isNotEmpty()) {
+            Text(ap.bssid, color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        }
+        if (selected) {
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ActionChip("Deauth", danger = true, enabled = connected) { onSend("attack -d") }
+                ActionChip("Portal", danger = true, enabled = connected) {
+                    onSend("startportal default \"${ap.ssid}\"")
+                }
+                ActionChip("WPA3?", danger = false, enabled = connected) { onSend("wpa3check") }
+                ActionChip("Handshake (SD)", danger = false, enabled = false) {}
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionChip(label: String, danger: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = if (danger) {
+        ButtonDefaults.buttonColors(containerColor = Danger, contentColor = Color.White)
+    } else {
+        ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF042016))
+    }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        colors = colors,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(8.dp),
+    ) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+// ---------------------------------------------------------------- macros
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MacroBar(connected: Boolean, hasSelection: Boolean, onRunMacro: (List<MacroStep>) -> Unit) {
+    Text("Macros (1 toque)", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(6.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GhostEspCommands.macros.forEach { macro ->
+            MacroRow(macro, connected, hasSelection, onRunMacro)
+        }
+    }
+}
+
+@Composable
+private fun MacroRow(
+    macro: MacroSpec,
+    connected: Boolean,
+    hasSelection: Boolean,
+    onRunMacro: (List<MacroStep>) -> Unit,
+) {
+    val enabled = connected && (!macro.needsSelection || hasSelection)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Surface, RoundedCornerShape(8.dp))
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                macro.label,
+                color = if (macro.danger) Danger else TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(macro.help, color = TextMuted, fontSize = 12.sp)
+            if (macro.needsSelection && !hasSelection) {
+                Text("Seleciona uma rede primeiro.", color = Warn, fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        val colors = if (macro.danger) {
+            ButtonDefaults.buttonColors(containerColor = Danger, contentColor = Color.White)
+        } else {
+            ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF042016))
+        }
+        Button(
+            onClick = { onRunMacro(macro.steps) },
+            enabled = enabled,
+            colors = colors,
+            shape = RoundedCornerShape(8.dp),
+        ) { Text("Correr", fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+// ---------------------------------------------------------------- catálogo
+
 @Composable
 private fun CommandCatalog(connected: Boolean, onSend: (String) -> Unit) {
     val args = remember { mutableStateMapOf<String, String>() }
-    Text(
-        "Comandos",
-        color = TextPrimary,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Bold,
-    )
+    Text("Comandos", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(6.dp))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GhostEspCommands.categories.forEach { category ->
@@ -342,40 +554,48 @@ private fun CategoryCard(
     args: MutableMap<String, String>,
     onSend: (String) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(!category.danger) }
+    val unavailable = category.requires != null
+    var expanded by remember { mutableStateOf(!category.danger && !unavailable) }
     Card(
         colors = CardDefaults.cardColors(containerColor = Surface),
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         category.title,
-                        color = if (category.danger) Danger else TextPrimary,
+                        color = when {
+                            unavailable -> TextMuted
+                            category.danger -> Danger
+                            else -> TextPrimary
+                        },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     category.note?.let {
                         Text(it, color = if (category.danger) Danger else Warn, fontSize = 12.sp)
                     }
+                    category.requires?.let {
+                        Text(it, color = Warn, fontSize = 12.sp)
+                    }
                 }
-                IconButton(onClick = { expanded = !expanded }) {
-                    Icon(
-                        if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        contentDescription = if (expanded) "Fechar" else "Abrir",
-                        tint = TextMuted,
-                    )
+                if (category.commands.isNotEmpty()) {
+                    IconButton(onClick = { expanded = !expanded }) {
+                        Icon(
+                            if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = if (expanded) "Fechar" else "Abrir",
+                            tint = TextMuted,
+                        )
+                    }
                 }
             }
-            if (expanded) {
+            if (expanded && category.commands.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     category.commands.forEach { cmd ->
-                        CommandRow(cmd, category.danger, connected, args, onSend)
+                        CommandRow(cmd, category.danger, connected && !unavailable, args, onSend)
                     }
                 }
             }
@@ -387,7 +607,7 @@ private fun CategoryCard(
 private fun CommandRow(
     cmd: CommandSpec,
     danger: Boolean,
-    connected: Boolean,
+    enabled: Boolean,
     args: MutableMap<String, String>,
     onSend: (String) -> Unit,
 ) {
@@ -415,7 +635,7 @@ private fun CommandRow(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(cmd.argHint ?: "") },
                 singleLine = true,
-                enabled = connected,
+                enabled = enabled,
                 textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace),
                 shape = RoundedCornerShape(8.dp),
             )
@@ -430,7 +650,7 @@ private fun CommandRow(
             }
             Button(
                 onClick = { onSend(cmd.build(args[cmd.command] ?: "")) },
-                enabled = connected,
+                enabled = enabled,
                 colors = colors,
                 shape = RoundedCornerShape(8.dp),
             ) {

@@ -43,6 +43,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onSend = { controller.send(it) },
                     onClear = { state.clear() },
+                    onScan = { controller.scanNetworks() },
+                    onSelectAp = { controller.selectAp(it) },
+                    onRunMacro = { controller.runSequence(it) },
                 )
             }
         }
