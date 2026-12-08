@@ -248,6 +248,16 @@ private fun TopBar(
                 val label = if (state.boardConfirmed) "$base ✓" else base
                 Text(label, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
+            state.freeHeap?.let { heap ->
+                val kb = heap / 1024
+                val color = when {
+                    heap >= 45000 -> Accent
+                    heap >= 25000 -> Warn
+                    else -> Danger
+                }
+                val suffix = if (heap < 45000) " — baixa: AP/beacon/scan podem falhar" else ""
+                Text("RAM: $kb KB$suffix", color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

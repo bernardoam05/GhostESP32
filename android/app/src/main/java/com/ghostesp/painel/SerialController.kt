@@ -145,6 +145,7 @@ class SerialController(
             state.deviceName = null
             state.boardConfirmed = false
             state.boardModel = null
+            state.freeHeap = null
             state.scanning = false
             state.clearAps()
         }
@@ -211,6 +212,7 @@ class SerialController(
         // Deteta a placa automaticamente pouco depois de ligar.
         main.postDelayed({ send("identify") }, 700)
         main.postDelayed({ send("version") }, 1400)
+        main.postDelayed({ send("status") }, 2100)
     }
 
     // ------------------------------------------------------------------ automação

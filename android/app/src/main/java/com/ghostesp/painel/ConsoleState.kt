@@ -35,6 +35,9 @@ class ConsoleState {
     var boardConfirmed by mutableStateOf(false)
     var boardModel by mutableStateOf<String?>(null)
 
+    // RAM livre reportada pela placa (status / avisos do firmware), em bytes.
+    var freeHeap by mutableStateOf<Int?>(null)
+
     // Redes encontradas e rede selecionada (índice do firmware).
     val aps = mutableStateListOf<ApEntry>()
     var selectedAp by mutableStateOf<Int?>(null)
@@ -45,7 +48,7 @@ class ConsoleState {
     val favorites = mutableStateListOf<String>()
     var persistHistory: ((List<String>) -> Unit)? = null
     var persistFavorites: ((List<String>) -> Unit)? = null
-    private val historyDenylist = setOf("identify", "version")
+    private val historyDenylist = setOf("identify", "version", "status")
     private val maxHistory = 20
 
     private val maxLines = 2000
@@ -132,6 +135,8 @@ class ConsoleState {
 
     private val reAnsi = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]""")
     private val reVersion = Regex("""^GhostESP\s+v\S+""", RegexOption.IGNORE_CASE)
+    private val reHeap = Regex("""heap:\s*(\d+)\s*bytes free""", RegexOption.IGNORE_CASE)
+    private val reRamWarn = Regex("""free RAM available\s*\((\d+)\s*bytes\)""", RegexOption.IGNORE_CASE)
     private val reHeader = Regex("""^\[(\d+)]\s+SSID:\s*(.*)$""")
     private val reBssidIn = Regex("""BSSID:\s*([0-9A-Fa-f:]{17})""")
     private val reBssid = Regex("""^BSSID:\s*([0-9A-Fa-f:]{17})""")
@@ -153,6 +158,8 @@ class ConsoleState {
             boardModel = t
             return
         }
+        reHeap.find(t)?.let { freeHeap = it.groupValues[1].toIntOrNull(); return }
+        reRamWarn.find(t)?.let { freeHeap = it.groupValues[1].toIntOrNull(); return }
         if (t == "[CHIPINFO_START]") {
             inChipInfo = true
             return
