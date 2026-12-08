@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -606,21 +607,50 @@ private fun CommandRow(
     args: MutableMap<String, String>,
     onSend: (String) -> Unit,
 ) {
+    var showDetails by remember { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxWidth()
             .background(SurfaceAlt, RoundedCornerShape(8.dp))
             .padding(10.dp),
     ) {
-        Text(
-            cmd.command,
-            color = if (danger) Danger else Accent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                cmd.command,
+                color = if (danger) Danger else Accent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.weight(1f),
+            )
+            if (cmd.details != null) {
+                IconButton(
+                    onClick = { showDetails = !showDetails },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.Info,
+                        contentDescription = "Detalhes",
+                        tint = if (showDetails) Accent else TextMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(2.dp))
         Text(cmd.help, color = TextMuted, fontSize = 12.sp)
+        if (showDetails && cmd.details != null) {
+            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Bg, RoundedCornerShape(6.dp))
+                    .border(1.dp, if (danger) Danger else Accent, RoundedCornerShape(6.dp))
+                    .padding(8.dp),
+            ) {
+                Text(cmd.details, color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+        }
         Spacer(Modifier.height(8.dp))
         if (cmd.needsArg) {
             val value = args[cmd.command] ?: ""
