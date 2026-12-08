@@ -2,6 +2,8 @@ package com.ghostesp.painel.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,8 +12,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -73,6 +76,9 @@ fun ConsoleScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Bg)
+            .systemBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(12.dp),
     ) {
         TopBar(state.status, state.deviceName, baud, onBaudChange, onConnectToggle)
@@ -84,7 +90,7 @@ fun ConsoleScreen(
             lines = state.lines,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(320.dp),
         )
 
         Spacer(Modifier.height(8.dp))
