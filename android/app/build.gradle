@@ -4,6 +4,22 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
+// Versão derivada do git: versionCode = nº de commits, versionName = short SHA.
+// Usado para a auto-atualização comparar com a Release do GitHub.
+def gitOutput = { List<String> a ->
+    try {
+        def p = new ProcessBuilder(a).directory(rootDir).redirectErrorStream(true).start()
+        p.waitFor()
+        return p.inputStream.text.trim()
+    } catch (ignored) {
+        return ""
+    }
+}
+def gitCountStr = gitOutput(['git', 'rev-list', '--count', 'HEAD'])
+def gitSha = gitOutput(['git', 'rev-parse', '--short', 'HEAD'])
+def gitVersionCode = gitCountStr.isInteger() ? gitCountStr.toInteger() : 1
+def gitVersionName = gitSha ? gitSha : "dev"
+
 android {
     namespace 'com.ghostesp.painel'
     compileSdk 35
@@ -12,8 +28,21 @@ android {
         applicationId "com.ghostesp.painel"
         minSdk 24
         targetSdk 35
-        versionCode 1
-        versionName "1.0"
+        versionCode gitVersionCode
+        versionName gitVersionName
+        buildConfigField "String", "GIT_SHA", "\"${gitSha}\""
+        buildConfigField "String", "REPO", "\"bernardoam05/GhostESP32\""
+    }
+
+    signingConfigs {
+        // Chave de DEBUG estável (não é segredo) para que as atualizações
+        // instalem por cima umas das outras sem conflito de assinatura.
+        debug {
+            storeFile file('ghost-debug.keystore')
+            storePassword 'ghostesp'
+            keyAlias 'ghost'
+            keyPassword 'ghostesp'
+        }
     }
 
     buildTypes {
@@ -34,6 +63,7 @@ android {
 
     buildFeatures {
         compose true
+        buildConfig true
     }
 }
 

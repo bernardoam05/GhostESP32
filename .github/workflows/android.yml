@@ -10,12 +10,17 @@ on:
       - 'android/**'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # histórico completo: versionCode = nº de commits
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -31,9 +36,24 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish 'latest' release (auto-update source)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VC=$(git rev-list --count HEAD)
+          SHA=$(git rev-parse --short HEAD)
+          APK=$(ls android/app/build/outputs/apk/debug/*.apk | head -1)
+          cp "$APK" "painel-ghost-esp-${SHA}.apk"
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest "painel-ghost-esp-${SHA}.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Painel Ghost ESP (build ${VC})" \
+            --notes "versionCode=${VC} sha=${SHA}"

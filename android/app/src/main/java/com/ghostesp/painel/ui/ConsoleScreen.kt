@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostesp.painel.ApEntry
+import com.ghostesp.painel.BuildConfig
 import com.ghostesp.painel.CommandCategory
 import com.ghostesp.painel.CommandSpec
 import com.ghostesp.painel.ConnectionStatus
@@ -72,6 +74,7 @@ import com.ghostesp.painel.GhostEspCommands
 import com.ghostesp.painel.LineType
 import com.ghostesp.painel.MacroSpec
 import com.ghostesp.painel.MacroStep
+import com.ghostesp.painel.Updater
 
 @Composable
 fun ConsoleScreen(
@@ -140,6 +143,79 @@ fun ConsoleScreen(
             isFavorite = { state.favorites.contains(it) },
             onToggleFavorite = { state.toggleFavorite(it) },
         )
+
+        Spacer(Modifier.height(12.dp))
+        UpdateCard()
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun UpdateCard() {
+    val context = LocalContext.current
+    val updater = remember { Updater(context) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var available by remember { mutableStateOf<Updater.Info?>(null) }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Surface),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Atualizações", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Versão atual: ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                color = TextMuted,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        busy = true
+                        status = "A verificar no GitHub…"
+                        available = null
+                        updater.check(
+                            onDone = { info ->
+                                busy = false
+                                if (info != null && info.versionCode > BuildConfig.VERSION_CODE) {
+                                    available = info
+                                    status = "Nova versão: ${info.sha} (build ${info.versionCode})."
+                                } else {
+                                    status = "Já estás na versão mais recente."
+                                }
+                            },
+                            onError = { busy = false; status = "Erro: $it" },
+                        )
+                    },
+                    enabled = !busy,
+                    shape = RoundedCornerShape(8.dp),
+                ) { Text("Procurar atualização") }
+
+                if (available != null) {
+                    Button(
+                        onClick = {
+                            val info = available ?: return@Button
+                            busy = true
+                            updater.downloadAndInstall(
+                                info,
+                                onStatus = { status = it },
+                                onError = { busy = false; status = it },
+                            )
+                        },
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF042016)),
+                        shape = RoundedCornerShape(8.dp),
+                    ) { Text("Atualizar", fontWeight = FontWeight.SemiBold) }
+                }
+            }
+            if (status.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(status, color = if (status.startsWith("Erro")) Danger else TextMuted, fontSize = 12.sp)
+            }
+        }
     }
 }
 
