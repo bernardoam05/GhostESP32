@@ -210,7 +210,7 @@ class SerialController(
 
         // Deteta a placa automaticamente pouco depois de ligar.
         main.postDelayed({ send("identify") }, 700)
-        main.postDelayed({ send("chipinfo") }, 1400)
+        main.postDelayed({ send("version") }, 1400)
     }
 
     // ------------------------------------------------------------------ automação

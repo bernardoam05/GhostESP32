@@ -134,15 +134,10 @@ private fun TopBar(
             fontWeight = FontWeight.Bold,
         )
         if (state.status == ConnectionStatus.CONNECTED) {
-            val board = buildString {
-                if (state.boardConfirmed) append("Ghost ESP ✓")
-                state.boardModel?.let {
-                    if (isNotEmpty()) append(" · ")
-                    append(it)
-                }
-            }
-            if (board.isNotEmpty()) {
-                Text(board, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            val base = state.boardModel ?: if (state.boardConfirmed) "Ghost ESP" else null
+            if (base != null) {
+                val label = if (state.boardConfirmed) "$base ✓" else base
+                Text(label, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -378,7 +373,7 @@ private fun NetworksCard(
             if (state.aps.isEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Sem redes. Carrega em Procurar (faz scanap + list -a).",
+                    "Sem redes. Carrega em Procurar (faz scanap, ~5s).",
                     color = TextMuted,
                     fontSize = 12.sp,
                 )

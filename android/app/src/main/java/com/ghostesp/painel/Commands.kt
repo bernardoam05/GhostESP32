@@ -56,11 +56,13 @@ object GhostEspCommands {
 
     val bauds: List<Int> = listOf(115200, 921600, 460800, 230400)
 
-    /** Sequência de scan que alimenta a lista de redes tocável. */
+    /**
+     * Sequência de scan que alimenta a lista de redes tocável.
+     * O próprio `scanap` imprime a lista ao fim de ~5s; NÃO se usa `stopscan`
+     * nem `list -a` depois, porque `stopscan` apaga os resultados do scan.
+     */
     val scanSteps: List<MacroStep> = listOf(
-        MacroStep("scanap", 6000),
-        MacroStep("stopscan", 400),
-        MacroStep("list -a", 0),
+        MacroStep("scanap", 0),
     )
 
     val categories: List<CommandCategory> = listOf(
@@ -191,8 +193,8 @@ object GhostEspCommands {
         ),
         MacroSpec(
             label = "Deauth da selecionada",
-            help = "Pára tudo e faz deauth à rede escolhida. Seleciona uma rede primeiro.",
-            steps = listOf(MacroStep("stop", 400), MacroStep("attack -d")),
+            help = "Faz deauth à rede escolhida. Seleciona uma rede primeiro (stop apagaria a seleção).",
+            steps = listOf(MacroStep("attack -d")),
             danger = true,
             needsSelection = true,
         ),

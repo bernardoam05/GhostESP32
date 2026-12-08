@@ -51,7 +51,7 @@ class ConsoleState {
 
     /** Junta texto recebido, separando por linhas e mantendo linhas parciais. */
     fun addReceived(chunk: String) {
-        rxPending.append(chunk.replace("\r", ""))
+        rxPending.append(chunk.replace(reAnsi, "").replace("\r", ""))
         var idx = rxPending.indexOf("\n")
         while (idx >= 0) {
             val line = rxPending.substring(0, idx)
@@ -92,6 +92,8 @@ class ConsoleState {
 
     // ------------------------------------------------------------- parsing
 
+    private val reAnsi = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]""")
+    private val reVersion = Regex("""^GhostESP\s+v\S+""", RegexOption.IGNORE_CASE)
     private val reHeader = Regex("""^\[(\d+)]\s+SSID:\s*(.*)$""")
     private val reBssidIn = Regex("""BSSID:\s*([0-9A-Fa-f:]{17})""")
     private val reBssid = Regex("""^BSSID:\s*([0-9A-Fa-f:]{17})""")
@@ -107,6 +109,10 @@ class ConsoleState {
         // Deteção da placa.
         if (t == "GHOSTESP_OK") {
             boardConfirmed = true
+            return
+        }
+        if (reVersion.containsMatchIn(t)) {
+            boardModel = t
             return
         }
         if (t == "[CHIPINFO_START]") {
