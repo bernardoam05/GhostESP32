@@ -271,11 +271,16 @@ class SerialController(
 
     // ------------------------------------------------------------------ leitura
 
+    private val flushRunnable = Runnable { state.flushReceived() }
+
     override fun onNewData(data: ByteArray) {
         val text = String(data, Charsets.UTF_8)
         post {
             state.addReceived(text)
-            state.flushReceived()
+            // Só despeja a linha parcial (ex.: um prompt) após um curto silêncio;
+            // assim não parte linhas/tokens que chegam em vários pacotes USB.
+            main.removeCallbacks(flushRunnable)
+            main.postDelayed(flushRunnable, 180)
         }
     }
 
