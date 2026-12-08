@@ -40,6 +40,14 @@ class ConsoleState {
     var selectedAp by mutableStateOf<Int?>(null)
     var scanning by mutableStateOf(false)
 
+    // Histórico de comandos enviados e favoritos (persistidos).
+    val history = mutableStateListOf<String>()
+    val favorites = mutableStateListOf<String>()
+    var persistHistory: ((List<String>) -> Unit)? = null
+    var persistFavorites: ((List<String>) -> Unit)? = null
+    private val historyDenylist = setOf("identify", "version")
+    private val maxHistory = 20
+
     private val maxLines = 2000
     private var rxPending = StringBuilder()
     private var inChipInfo = false
@@ -81,6 +89,36 @@ class ConsoleState {
         aps.clear()
         selectedAp = null
         cursor = -1
+    }
+
+    // ------------------------------------------------------- histórico/favoritos
+
+    /** Carrega os valores guardados ao arrancar. */
+    fun primePrefs(hist: List<String>, favs: List<String>) {
+        history.clear(); history.addAll(hist)
+        favorites.clear(); favorites.addAll(favs)
+    }
+
+    /** Regista um comando enviado (mais recente primeiro, sem repetir). */
+    fun addHistory(command: String) {
+        val c = command.trim()
+        if (c.isEmpty() || c in historyDenylist) return
+        history.remove(c)
+        history.add(0, c)
+        while (history.size > maxHistory) history.removeAt(history.size - 1)
+        persistHistory?.invoke(history.toList())
+    }
+
+    fun clearHistory() {
+        history.clear()
+        persistHistory?.invoke(emptyList())
+    }
+
+    fun toggleFavorite(command: String) {
+        val c = command.trim()
+        if (c.isEmpty()) return
+        if (!favorites.remove(c)) favorites.add(c)
+        persistFavorites?.invoke(favorites.toList())
     }
 
     private fun add(line: ConsoleLine) {

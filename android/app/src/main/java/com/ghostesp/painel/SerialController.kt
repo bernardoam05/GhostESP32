@@ -258,6 +258,7 @@ class SerialController(
             return
         }
         state.addSent(command)
+        state.addHistory(command)
         val payload = (command + "\r\n").toByteArray(Charsets.UTF_8)
         writeExecutor?.execute {
             try {

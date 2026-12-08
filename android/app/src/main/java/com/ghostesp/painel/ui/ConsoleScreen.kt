@@ -32,6 +32,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -83,6 +86,7 @@ fun ConsoleScreen(
     onRunMacro: (List<MacroStep>) -> Unit,
 ) {
     val connected = state.status == ConnectionStatus.CONNECTED
+    var inputText by remember { mutableStateOf("") }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -105,9 +109,23 @@ fun ConsoleScreen(
         )
 
         Spacer(Modifier.height(8.dp))
-        CommandInput(enabled = connected, onSend = onSend)
+        CommandInput(
+            value = inputText,
+            onValueChange = { inputText = it },
+            enabled = connected,
+            onSend = { onSend(it); inputText = "" },
+        )
         Spacer(Modifier.height(8.dp))
         QuickButtons(connected = connected, onSend = onSend, onClear = onClear)
+
+        if (state.favorites.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            FavoritesBar(state.favorites.toList()) { inputText = it }
+        }
+        if (state.history.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            HistoryBar(state.history.toList(), onPick = { inputText = it }, onClear = { state.clearHistory() })
+        }
 
         Spacer(Modifier.height(12.dp))
         NetworksCard(state, connected, onScan, onSelectAp, onSend)
@@ -116,7 +134,12 @@ fun ConsoleScreen(
         MacroBar(connected, state.selectedAp != null, onRunMacro)
 
         Spacer(Modifier.height(12.dp))
-        CommandCatalog(connected = connected, onSend = onSend)
+        CommandCatalog(
+            connected = connected,
+            onSend = onSend,
+            isFavorite = { state.favorites.contains(it) },
+            onToggleFavorite = { state.toggleFavorite(it) },
+        )
     }
 }
 
@@ -277,18 +300,17 @@ private fun Console(lines: List<ConsoleLine>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CommandInput(enabled: Boolean, onSend: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    val submit = {
-        if (text.isNotBlank()) {
-            onSend(text.trim())
-            text = ""
-        }
-    }
+private fun CommandInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    onSend: (String) -> Unit,
+) {
+    val submit = { if (value.isNotBlank()) onSend(value.trim()) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
+            value = value,
+            onValueChange = onValueChange,
             modifier = Modifier.weight(1f),
             placeholder = { Text("Comando livre…") },
             singleLine = true,
@@ -308,6 +330,53 @@ private fun CommandInput(enabled: Boolean, onSend: (String) -> Unit) {
             Spacer(Modifier.width(6.dp))
             Text("Enviar", fontWeight = FontWeight.SemiBold)
         }
+    }
+}
+
+// ------------------------------------------------------------ favoritos/histórico
+
+@Composable
+private fun ChipButton(label: String, star: Boolean, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        if (star) {
+            Icon(Icons.Filled.Star, contentDescription = null, tint = Warn, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(label, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = TextPrimary)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FavoritesBar(favs: List<String>, onPick: (String) -> Unit) {
+    Text("Favoritos", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    Text("Toca para pôr na caixa de comando.", color = TextMuted, fontSize = 12.sp)
+    Spacer(Modifier.height(6.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        favs.forEach { cmd -> ChipButton(cmd, star = true) { onPick(cmd) } }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HistoryBar(hist: List<String>, onPick: (String) -> Unit, onClear: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Histórico", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        TextButton(onClick = onClear) { Text("Limpar", color = TextMuted, fontSize = 13.sp) }
+    }
+    Spacer(Modifier.height(2.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        hist.forEach { cmd -> ChipButton(cmd, star = false) { onPick(cmd) } }
     }
 }
 
@@ -531,13 +600,18 @@ private fun MacroRow(
 // ---------------------------------------------------------------- catálogo
 
 @Composable
-private fun CommandCatalog(connected: Boolean, onSend: (String) -> Unit) {
+private fun CommandCatalog(
+    connected: Boolean,
+    onSend: (String) -> Unit,
+    isFavorite: (String) -> Boolean,
+    onToggleFavorite: (String) -> Unit,
+) {
     val args = remember { mutableStateMapOf<String, String>() }
     Text("Comandos", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(6.dp))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GhostEspCommands.categories.forEach { category ->
-            CategoryCard(category, connected, args, onSend)
+            CategoryCard(category, connected, args, onSend, isFavorite, onToggleFavorite)
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -549,6 +623,8 @@ private fun CategoryCard(
     connected: Boolean,
     args: MutableMap<String, String>,
     onSend: (String) -> Unit,
+    isFavorite: (String) -> Boolean,
+    onToggleFavorite: (String) -> Unit,
 ) {
     val unavailable = category.requires != null
     var expanded by remember { mutableStateOf(!category.danger && !unavailable) }
@@ -591,7 +667,7 @@ private fun CategoryCard(
                 Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     category.commands.forEach { cmd ->
-                        CommandRow(cmd, category.danger, connected && !unavailable, args, onSend)
+                        CommandRow(cmd, category.danger, connected && !unavailable, args, onSend, isFavorite, onToggleFavorite)
                     }
                 }
             }
@@ -606,8 +682,11 @@ private fun CommandRow(
     enabled: Boolean,
     args: MutableMap<String, String>,
     onSend: (String) -> Unit,
+    isFavorite: (String) -> Boolean,
+    onToggleFavorite: (String) -> Unit,
 ) {
     var showDetails by remember { mutableStateOf(false) }
+    val fav = isFavorite(cmd.command)
     Column(
         Modifier
             .fillMaxWidth()
@@ -623,6 +702,17 @@ private fun CommandRow(
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier.weight(1f),
             )
+            IconButton(
+                onClick = { onToggleFavorite(cmd.command) },
+                modifier = Modifier.size(28.dp),
+            ) {
+                Icon(
+                    if (fav) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    contentDescription = if (fav) "Remover dos favoritos" else "Adicionar aos favoritos",
+                    tint = if (fav) Warn else TextMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             if (cmd.details != null) {
                 IconButton(
                     onClick = { showDetails = !showDetails },

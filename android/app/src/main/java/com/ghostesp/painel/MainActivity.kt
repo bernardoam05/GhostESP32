@@ -24,6 +24,11 @@ class MainActivity : ComponentActivity() {
         controller = SerialController(this, state)
         controller.register()
 
+        val store = Store(this)
+        state.primePrefs(store.loadHistory(), store.loadFavorites())
+        state.persistHistory = { store.saveHistory(it) }
+        state.persistFavorites = { store.saveFavorites(it) }
+
         setContent {
             PainelTheme {
                 var baud by remember { mutableIntStateOf(115200) }
